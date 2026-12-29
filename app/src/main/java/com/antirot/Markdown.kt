@@ -1,7 +1,13 @@
 package com.antirot
 
 import androidx.activity.compose.BackHandler
-import androidx.compose.foundation.background
+import androidx.compose.foundation.*
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.FormatSize
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Size
+import kotlinx.coroutines.launch
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.*
 import androidx.compose.material3.*
@@ -27,6 +33,13 @@ private fun blocks(src: String): List<Pair<Char, String>> {
         } else if (block != null) block.appendLine(line)
         else if (t.isEmpty()) flush()
         else if (t.startsWith("#")) { flush(); out.add((if (t.startsWith("##")) '2' else '1') to t.trimStart('#').trim()) }
+        else if (t.startsWith("|")) {
+            flush()
+            if (!t.all { it in "|-: " }) {
+                if (out.lastOrNull()?.first == 't') out[out.lastIndex] = 't' to out.last().second + "\n" + t else out.add('t' to t)
+            }
+        }
+        else if (t.startsWith("- [")) { flush(); out.add('l' to (if (t.startsWith("- [ ]")) "☐  " else "☑  ") + t.substringAfter(']').trim()) }
         else if (t.startsWith("- ") || t.startsWith("* ")) { flush(); out.add('l' to "•  " + t.drop(2)) }
         else if (t.matches(Regex("\\d+\\. .*"))) { flush(); out.add('l' to t) }
         else if (t.startsWith(">")) { flush(); out.add('q' to t.drop(1).trim()) }
@@ -46,7 +59,7 @@ private fun inline(s: String) = buildAnnotatedString {
         when {
             bold.isNotEmpty() -> withStyle(SpanStyle(fontWeight = FontWeight.Bold)) { append(bold) }
             italic.isNotEmpty() -> withStyle(SpanStyle(fontStyle = FontStyle.Italic)) { append(italic) }
-            code.isNotEmpty() -> withStyle(SpanStyle(fontFamily = FontFamily.Monospace)) { append(code) }
+            code.isNotEmpty() -> withStyle(SpanStyle(fontFamily = FontFamily.Monospace, color = Red, background = Soft)) { append(code) }
             else -> append(link)
         }
         last = m.range.last + 1
@@ -67,21 +80,32 @@ fun MarkdownReader(book: Book, onBack: () -> Unit) {
             if (!state.canScrollForward && state.layoutInfo.totalItemsCount > 0) list.lastIndex else state.firstVisibleItemIndex
         }.collect { prefs.edit().putInt(book.id, it).putInt("total_${book.id}", list.size).apply() }
     }
-    Column(Modifier.fillMaxSize().background(Paper).systemBarsPadding()) {
-        Row(Modifier.fillMaxWidth().padding(8.dp), Arrangement.SpaceBetween) {
-            TextButton(onBack) { Text("←", fontSize = 24.sp) }
-            TextButton({ size = if (size >= 26) 15 else size + 2; prefs.edit().putInt("size", size).apply() }) { Text("Aa", fontSize = 18.sp) }
+    Column(Modifier.fillMaxSize().background(Paper).navigationBarsPadding()) {
+        val scope = rememberCoroutineScope()
+        val here by remember { derivedStateOf { state.firstVisibleItemIndex } }
+        ReaderBar(book, here, { i -> list.getOrNull(i)?.second?.take(40) ?: "Section" }, onBack, { scope.launch { state.scrollToItem(it) } }) {
+            IconBtn(Icons.Outlined.FormatSize, "Text size") { size = if (size >= 24) 14 else size + 2; prefs.edit().putInt("size", size).apply() }
         }
         LazyColumn(Modifier.fillMaxSize(), state, contentPadding = PaddingValues(horizontal = 28.dp, vertical = 16.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp)) {
             items(list) { (kind, text) ->
                 when (kind) {
-                    'r' -> HorizontalDivider()
-                    'c' -> Text(text, Modifier.fillMaxWidth().background(Color.White).padding(12.dp), fontFamily = FontFamily.Monospace, fontSize = (size - 4).sp, color = Ink)
-                    '1', '2' -> Text(inline(text), fontFamily = FontFamily.Serif, fontSize = (size + if (kind == '1') 14 else 6).sp, lineHeight = (size + 22).sp, color = Ink)
-                    else -> Text(inline(text), Modifier.padding(start = if (kind == 'q') 16.dp else 0.dp),
-                        fontStyle = if (kind == 'q') FontStyle.Italic else FontStyle.Normal,
-                        fontSize = size.sp, lineHeight = (size * 1.6f).sp, color = Ink)
+                    'r' -> HorizontalDivider(color = Soft)
+                    't' -> Column(Modifier.horizontalScroll(rememberScrollState())) {
+                        text.split("\n").forEachIndexed { r, row ->
+                            Row(Modifier.height(IntrinsicSize.Min)) {
+                                row.trim().trim('|').split('|').forEach { cell ->
+                                    Text(inline(cell.trim()), Modifier.width(160.dp).fillMaxHeight().background(if (r == 0) Soft else Paper)
+                                        .border(0.5.dp, Color(0xFFE3E2DE)).padding(10.dp), fontSize = (size - 4).sp, lineHeight = size.sp,
+                                        fontWeight = if (r == 0) FontWeight.SemiBold else FontWeight.Normal, color = Ink)
+                                }
+                            }
+                        }
+                    }
+                    'c' -> Text(text, Modifier.fillMaxWidth().background(Soft, RoundedCornerShape(8.dp)).padding(14.dp), fontFamily = FontFamily.Monospace, fontSize = (size - 4).sp, color = Ink)
+                    '1', '2' -> Text(inline(text), fontWeight = FontWeight.Bold, fontSize = (size + if (kind == '1') 14 else 6).sp, lineHeight = (size + 22).sp, color = Ink)
+                    else -> Text(inline(text), if (kind == 'q') Modifier.drawBehind { drawRect(Ink, size = Size(3.dp.toPx(), this.size.height)) }.padding(start = 16.dp) else Modifier,
+                                                fontSize = size.sp, lineHeight = (size * 1.6f).sp, color = Ink)
                 }
             }
         }

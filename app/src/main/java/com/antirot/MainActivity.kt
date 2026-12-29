@@ -3,45 +3,63 @@ package com.antirot
 import android.graphics.BitmapFactory
 import android.os.Bundle
 import android.widget.Toast
-import androidx.activity.ComponentActivity
+import androidx.activity.*
 import androidx.activity.compose.*
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.*
-import androidx.compose.animation.core.*
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.*
-import androidx.compose.foundation.gestures.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.*
 import androidx.compose.foundation.shape.*
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.*
+import androidx.compose.material.icons.outlined.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.*
 import androidx.compose.ui.draw.*
 import androidx.compose.ui.graphics.*
-import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.ExperimentalTextApi
 import androidx.compose.ui.text.font.*
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.*
 import com.tom_roush.pdfbox.android.PDFBoxResourceLoader
 import kotlinx.coroutines.*
 
 val Red = Color(0xFFC90702)
-val Paper = Color(0xFFF8F5F0)
-val Ink = Color(0xFF161412)
+val Paper = Color.White
+val Ink = Color(0xFF37352F)
+val Muted = Color(0xFF8B8983)
+val Soft = Color(0xFFF4F3F1)
+
+@OptIn(ExperimentalTextApi::class)
+private val Inter = FontFamily(listOf(400, 500, 600, 700).map {
+    Font(R.font.inter, FontWeight(it), variationSettings = FontVariation.Settings(FontVariation.weight(it)))
+})
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(s: Bundle?) {
+        val bar = SystemBarStyle.light(android.graphics.Color.TRANSPARENT, android.graphics.Color.TRANSPARENT)
+        enableEdgeToEdge(bar, bar)
         super.onCreate(s)
         PDFBoxResourceLoader.init(applicationContext)
         setContent {
-            MaterialTheme(colorScheme = lightColorScheme(primary = Ink, background = Paper, surface = Paper)) {
+            val t = Typography()
+            MaterialTheme(
+                colorScheme = lightColorScheme(primary = Ink, background = Paper, surface = Paper, surfaceContainerHigh = Paper,
+                    secondaryContainer = Soft, onSurface = Ink),
+                typography = Typography(bodyLarge = t.bodyLarge.copy(fontFamily = Inter, letterSpacing = 0.sp),
+                    bodyMedium = t.bodyMedium.copy(fontFamily = Inter), labelLarge = t.labelLarge.copy(fontFamily = Inter),
+                    labelMedium = t.labelMedium.copy(fontFamily = Inter), headlineSmall = t.headlineSmall.copy(fontFamily = Inter))
+            ) {
                 var open by remember { mutableStateOf<Book?>(null) }
                 var tab by remember { mutableIntStateOf(0) }
                 AnimatedContent(open, label = "screen", transitionSpec = {
-                    val dir = if (targetState != null) 1 else -1
-                    (slideInVertically(tween(420)) { dir * it / 8 } + fadeIn(tween(420))) togetherWith fadeOut(tween(200))
+                    fadeIn(tween(300)) + scaleIn(tween(300), 0.96f) togetherWith fadeOut(tween(150))
                 }) { book ->
                     when {
                         book == null -> Shell(tab, { tab = it }) {
@@ -58,6 +76,10 @@ class MainActivity : ComponentActivity() {
 }
 
 @Composable
+fun IconBtn(icon: ImageVector, label: String, tint: Color = Ink, onClick: () -> Unit) =
+    IconButton(onClick) { Icon(icon, label, tint = tint) }
+
+@Composable
 fun Shell(tab: Int, onTab: (Int) -> Unit, onOpen: (Book) -> Unit) {
     val c = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -68,67 +90,72 @@ fun Shell(tab: Int, onTab: (Int) -> Unit, onOpen: (Book) -> Unit) {
     var editing by remember { mutableStateOf<Book?>(null) }
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) scope.launch {
-            val shelf = if (filter == "All") "Unsorted" else filter
-            val b = withContext(Dispatchers.IO) { importBook(c, uri, shelf) }
+            val b = withContext(Dispatchers.IO) { importBook(c, uri, if (filter == "All") "Unsorted" else filter) }
             if (b == null) Toast.makeText(c, "Couldn't open that file", Toast.LENGTH_SHORT).show()
-            else {
-                books = loadBooks(c) + b; saveBooks(c, books)
-                onTab(if (b.md) 2 else 1)
-            }
+            else { books = loadBooks(c) + b; saveBooks(c, books) }
         }
     }
-    val addPdf = { picker.launch(arrayOf("application/pdf")) }
-    val addMd = { picker.launch(arrayOf("text/markdown", "text/x-markdown", "text/plain", "application/octet-stream")) }
+    fun add() = picker.launch(if (tab == 2) arrayOf("text/markdown", "text/x-markdown", "text/plain", "application/octet-stream") else arrayOf("application/pdf"))
 
-    Column(Modifier.fillMaxSize().background(Paper).systemBarsPadding()) {
-        AnimatedContent(tab, Modifier.weight(1f), label = "tab", transitionSpec = { fadeIn(tween(250)) togetherWith fadeOut(tween(150)) }) { t ->
-            val shown = books.filter {
-                (t == 0 || it.md == (t == 2)) && (t == 0 || filter == "All" || it.shelf == filter) &&
-                    (t == 0 || it.title.contains(query, true))
-            }.reversed()
-            LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(24.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+    Column(Modifier.fillMaxSize().background(Paper).statusBarsPadding()) {
+        val hour = java.time.LocalTime.now().hour
+        val hello = when (hour) { in 5..11 -> "Good morning"; in 12..16 -> "Good afternoon"; else -> "Good evening" }
+        Row(Modifier.fillMaxWidth().padding(start = 24.dp, end = 12.dp, top = 24.dp, bottom = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text(if (tab == 0) "cupiditas" else "Your collection", fontSize = 13.sp, color = Muted)
+                Text(listOf(hello, "Library", "Documents")[tab], fontSize = 28.sp, fontWeight = FontWeight.Bold, color = Ink)
+            }
+            IconBtn(Icons.Outlined.Add, "Add") { add() }
+        }
+        val pdfs = books.filter { !it.md }.reversed()
+        val docs = books.filter { it.md }.reversed()
+        fun List<Book>.filtered() = this.filter { (filter == "All" || it.shelf == filter) && it.title.contains(query, true) }
+        LazyColumn(Modifier.weight(1f), contentPadding = PaddingValues(horizontal = 24.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+            if (tab != 0) {
                 item {
-                    val hour = java.time.LocalTime.now().hour
-                    val greeting = when (hour) { in 5..11 -> "Good morning"; in 12..16 -> "Good afternoon"; else -> "Good evening" }
-                    Column(Modifier.fillMaxWidth().padding(top = 16.dp, bottom = 8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                        Text(listOf(greeting, "My favourite", "My written")[t], fontSize = 13.sp, color = Color.Gray)
-                        Text(listOf("cupiditas", "Library", "Markdown")[t], fontFamily = FontFamily.Serif, fontSize = 44.sp, color = Ink)
+                    TextField(query, { query = it }, Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)), singleLine = true,
+                        leadingIcon = { Icon(Icons.Outlined.Search, null, tint = Muted) }, placeholder = { Text("Search", color = Muted) },
+                        colors = TextFieldDefaults.colors(focusedContainerColor = Soft, unfocusedContainerColor = Soft,
+                            focusedIndicatorColor = Color.Transparent, unfocusedIndicatorColor = Color.Transparent))
+                }
+                item {
+                    LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        items(listOf("All") + shelves) { FilterChip(filter == it, { filter = it }, { Text(it) }) }
                     }
                 }
-                if (t == 0) {
-                    val lastId = c.getSharedPreferences("lib", 0).getString("last", null)
-                    books.find { it.id == lastId }?.let { b ->
-                        item { Heading("Continue reading") }
-                        item { BookRow(b, true, { onOpen(b) }, { editing = b }) }
-                    }
-                    if (books.isNotEmpty()) item { Heading("Your books") }
-                } else {
+            }
+            if (tab == 0) {
+                val last = books.find { it.id == c.getSharedPreferences("lib", 0).getString("last", null) }
+                if (last != null) {
+                    item { Heading("Continue reading") }
+                    item { BookRow(last, { onOpen(last) }, { editing = last }) }
+                }
+                if (pdfs.isNotEmpty()) {
+                    item { Heading("Recently added") }
                     item {
-                        OutlinedTextField(query, { query = it }, Modifier.fillMaxWidth(), singleLine = true,
-                            placeholder = { Text("Search titles") }, shape = CircleShape)
-                    }
-                    item {
-                        LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            items(listOf("All") + shelves) { FilterChip(filter == it, { filter = it }, { Text(it) }, shape = CircleShape) }
+                        LazyRow(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+                            items(pdfs.take(10), key = { it.id }) { Tile(it, Modifier.width(112.dp), { onOpen(it) }, { editing = it }) }
                         }
                     }
                 }
-                items(shown, key = { it.id }) { b -> BookRow(b, false, { onOpen(b) }, { editing = b }) }
-                if (shown.isEmpty()) item {
-                    Text("Nothing here yet. Add a book to begin.", Modifier.padding(vertical = 24.dp), color = Color.Gray)
-                }
-                item {
-                    Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(12.dp, Alignment.CenterHorizontally)) {
-                        if (t != 2) Button(addPdf, Modifier.height(52.dp)) { Text("Add PDF") }
-                        if (t != 1) Button(addMd, Modifier.height(52.dp)) { Text("Add Markdown") }
-                    }
+                if (docs.isNotEmpty()) item { Heading("Documents") }
+                items(docs.take(4), key = { it.id }) { BookRow(it, { onOpen(it) }, { editing = it }) }
+            }
+            if (tab == 1) items(pdfs.filtered().chunked(3)) { row ->
+                Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+                    row.forEach { Tile(it, Modifier.weight(1f), { onOpen(it) }, { editing = it }) }
+                    repeat(3 - row.size) { Spacer(Modifier.weight(1f)) }
                 }
             }
+            if (tab == 2) items(docs.filtered(), key = { it.id }) { BookRow(it, { onOpen(it) }, { editing = it }) }
+            if ((tab == 0 && books.isEmpty()) || (tab == 1 && pdfs.filtered().isEmpty()) || (tab == 2 && docs.filtered().isEmpty()))
+                item { OutlinedButton({ add() }, Modifier.fillMaxWidth().height(56.dp), shape = RoundedCornerShape(12.dp)) { Text("Add your first file") } }
         }
-        NavigationBar(containerColor = Paper) {
-            listOf("⌂" to "Home", "▤" to "Library", "✎" to "Markdown").forEachIndexed { i, (icon, label) ->
-                NavigationBarItem(tab == i, { filter = "All"; query = ""; onTab(i) }, { Text(icon, fontSize = 20.sp) }, label = { Text(label) })
-            }
+        NavigationBar(containerColor = Paper, tonalElevation = 0.dp) {
+            listOf(Icons.Outlined.Home to "Home", Icons.AutoMirrored.Outlined.MenuBook to "Library", Icons.Outlined.Description to "Documents")
+                .forEachIndexed { i, (icon, label) ->
+                    NavigationBarItem(tab == i, { filter = "All"; query = ""; onTab(i) }, { Icon(icon, label) }, label = { Text(label) })
+                }
         }
     }
 
@@ -137,7 +164,7 @@ fun Shell(tab: Int, onTab: (Int) -> Unit, onOpen: (Book) -> Unit) {
         fun move(shelf: String) {
             books = books.map { if (it.id == b.id) it.copy(shelf = shelf) else it }; saveBooks(c, books); editing = null
         }
-        AlertDialog(onDismissRequest = { editing = null }, title = { Text("Put in category") },
+        AlertDialog(onDismissRequest = { editing = null }, title = { Text("Category") },
             text = {
                 Column(Modifier.verticalScroll(rememberScrollState())) {
                     shelves.forEach { s -> TextButton({ move(s) }) { Text(if (s == b.shelf) "✓ $s" else s) } }
@@ -153,42 +180,50 @@ fun Shell(tab: Int, onTab: (Int) -> Unit, onOpen: (Book) -> Unit) {
             }) { Text("Create") } },
             dismissButton = { TextButton({
                 books = books - b; saveBooks(c, books); b.pdf(c).delete(); b.cover(c).delete(); b.text(c).delete(); editing = null
-            }) { Text("Remove book", color = Red) } })
+            }) { Text("Remove file", color = Red) } })
     }
 }
 
 @Composable
-fun Heading(text: String) = Text(text, Modifier.padding(top = 8.dp), fontWeight = FontWeight.SemiBold, fontSize = 17.sp, color = Ink)
+fun Heading(text: String) = Text(text, Modifier.padding(top = 8.dp), fontWeight = FontWeight.SemiBold, fontSize = 15.sp, color = Muted)
 
 @Composable
-fun BookRow(b: Book, big: Boolean, onOpen: () -> Unit, onEdit: () -> Unit) {
-    val c = LocalContext.current
-    val done = progress(c, b)
-    Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(Color.White).clickable(onClick = onOpen).padding(16.dp),
-        verticalAlignment = Alignment.CenterVertically) {
-        Box(Modifier.size(if (big) 96.dp else 56.dp, if (big) 148.dp else 92.dp).clipToBounds()) { Cover(b, onOpen, onEdit) }
-        Column(Modifier.weight(1f).padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text(b.title, fontFamily = FontFamily.Serif, fontSize = if (big) 20.sp else 16.sp, maxLines = 2, overflow = TextOverflow.Ellipsis, color = Ink)
-            Text("${b.shelf} · ${(done * 100).toInt()}% read", fontSize = 12.sp, color = Color.Gray)
-            LinearProgressIndicator(progress = { done }, Modifier.fillMaxWidth(), color = Red)
-        }
-        TextButton(onEdit) { Text("⋮", fontSize = 20.sp, color = Ink) }
-    }
-}
-
-@Composable
-fun Cover(b: Book, onClick: () -> Unit, onHold: () -> Unit) {
+fun Cover(b: Book, modifier: Modifier) {
     val c = LocalContext.current
     val img = remember(b.id) { BitmapFactory.decodeFile(b.cover(c).path)?.asImageBitmap() }
-    var pressed by remember { mutableStateOf(false) }
-    val scale by animateFloatAsState(if (pressed) 0.92f else 1f, spring(dampingRatio = 0.5f), label = "press")
-    Column(Modifier.fillMaxSize().scale(scale).pointerInput(b) {
-        detectTapGestures(onPress = { pressed = true; tryAwaitRelease(); pressed = false },
-            onTap = { onClick() }, onLongPress = { onHold() })
-    }) {
-        Box(Modifier.fillMaxWidth().aspectRatio(0.7f).shadow(8.dp, RoundedCornerShape(4.dp)).background(Color.White)) {
-            if (img != null) Image(img, b.title, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
-            else Text(if (b.md) "MD" else "PDF", Modifier.align(Alignment.Center), fontFamily = FontFamily.Serif, fontSize = 24.sp, color = Red)
+    val shape = RoundedCornerShape(6.dp)
+    Box(modifier.aspectRatio(0.7f).clip(shape).background(Soft).border(1.dp, Color(0x14000000), shape), Alignment.Center) {
+        if (img != null) Image(img, b.title, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+        else Icon(Icons.Outlined.Description, null, tint = Muted)
+    }
+}
+
+@Composable
+fun Bar(value: Float) = Box(Modifier.fillMaxWidth().height(3.dp).clip(CircleShape).background(Soft)) {
+    Box(Modifier.fillMaxWidth(value).fillMaxHeight().background(Red))
+}
+
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+fun Tile(b: Book, modifier: Modifier, onOpen: () -> Unit, onEdit: () -> Unit) {
+    Column(modifier.combinedClickable(onClick = onOpen, onLongClick = onEdit), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Cover(b, Modifier.fillMaxWidth())
+        Bar(progress(LocalContext.current, b))
+        Text(b.title.replace('_', ' '), fontSize = 12.sp, lineHeight = 16.sp, maxLines = 2, overflow = TextOverflow.Ellipsis, color = Ink)
+    }
+}
+
+@Composable
+fun BookRow(b: Book, onOpen: () -> Unit, onEdit: () -> Unit) {
+    val done = progress(LocalContext.current, b)
+    Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).border(1.dp, Color(0x17000000), RoundedCornerShape(12.dp))
+        .clickable(onClick = onOpen).padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
+        Cover(b, Modifier.width(48.dp))
+        Column(Modifier.weight(1f).padding(start = 16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Text(b.title.replace('_', ' '), fontWeight = FontWeight.Medium, fontSize = 15.sp, maxLines = 2, overflow = TextOverflow.Ellipsis, color = Ink)
+            Text("${b.shelf} · ${(done * 100).toInt()}%", fontSize = 12.sp, color = Muted)
+            Bar(done)
         }
+        IconBtn(Icons.Outlined.MoreVert, "Options", Muted, onEdit)
     }
 }
