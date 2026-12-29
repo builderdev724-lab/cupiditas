@@ -13,8 +13,8 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.*
 import androidx.compose.foundation.shape.*
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.outlined.*
-import androidx.compose.material.icons.outlined.*
+import androidx.compose.material.icons.automirrored.rounded.*
+import androidx.compose.material.icons.rounded.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.*
@@ -37,8 +37,10 @@ val Muted = Color(0xFF8B8983)
 val Soft = Color(0xFFF4F3F1)
 
 @OptIn(ExperimentalTextApi::class)
-private val Inter = FontFamily(listOf(400, 500, 600, 700).map {
-    Font(R.font.inter, FontWeight(it), variationSettings = FontVariation.Settings(FontVariation.weight(it)))
+private val Playfair = FontFamily(listOf(400, 500, 600, 700).flatMap { w ->
+    listOf(R.font.playfair to FontStyle.Normal, R.font.playfair_italic to FontStyle.Italic).map { (res, st) ->
+        Font(res, FontWeight(w), st, variationSettings = FontVariation.Settings(FontVariation.weight(w)))
+    }
 })
 
 class MainActivity : ComponentActivity() {
@@ -52,12 +54,25 @@ class MainActivity : ComponentActivity() {
             MaterialTheme(
                 colorScheme = lightColorScheme(primary = Ink, background = Paper, surface = Paper, surfaceContainerHigh = Paper,
                     secondaryContainer = Soft, onSurface = Ink),
-                typography = Typography(bodyLarge = t.bodyLarge.copy(fontFamily = Inter, letterSpacing = 0.sp),
-                    bodyMedium = t.bodyMedium.copy(fontFamily = Inter), labelLarge = t.labelLarge.copy(fontFamily = Inter),
-                    labelMedium = t.labelMedium.copy(fontFamily = Inter), headlineSmall = t.headlineSmall.copy(fontFamily = Inter))
+                typography = Typography(bodyLarge = t.bodyLarge.copy(fontFamily = Playfair, letterSpacing = 0.sp),
+                    bodyMedium = t.bodyMedium.copy(fontFamily = Playfair), bodySmall = t.bodySmall.copy(fontFamily = Playfair),
+                    titleMedium = t.titleMedium.copy(fontFamily = Playfair), labelLarge = t.labelLarge.copy(fontFamily = Playfair),
+                    labelMedium = t.labelMedium.copy(fontFamily = Playfair), headlineSmall = t.headlineSmall.copy(fontFamily = Playfair))
             ) {
                 var open by remember { mutableStateOf<Book?>(null) }
                 var tab by remember { mutableIntStateOf(0) }
+                LaunchedEffect(Unit) {
+                    val uri = intent?.data
+                    if (s == null && uri != null) {
+                        val b = withContext(Dispatchers.IO) { importBook(applicationContext, uri, "Unsorted") }
+                        if (b == null) Toast.makeText(applicationContext, "Couldn't open that file", Toast.LENGTH_SHORT).show()
+                        else {
+                            saveBooks(applicationContext, loadBooks(applicationContext) + b)
+                            getSharedPreferences("lib", 0).edit().putString("last", b.id).apply()
+                            open = b
+                        }
+                    }
+                }
                 AnimatedContent(open, label = "screen", transitionSpec = {
                     fadeIn(tween(300)) + scaleIn(tween(300), 0.96f) togetherWith fadeOut(tween(150))
                 }) { book ->
@@ -97,7 +112,8 @@ fun Shell(tab: Int, onTab: (Int) -> Unit, onOpen: (Book) -> Unit) {
     }
     fun add() = picker.launch(if (tab == 2) arrayOf("text/markdown", "text/x-markdown", "text/plain", "application/octet-stream") else arrayOf("application/pdf"))
 
-    Column(Modifier.fillMaxSize().background(Paper).statusBarsPadding()) {
+    Box(Modifier.fillMaxSize().background(Paper)) {
+    Column(Modifier.fillMaxSize().statusBarsPadding()) {
         val hour = java.time.LocalTime.now().hour
         val hello = when (hour) { in 5..11 -> "Good morning"; in 12..16 -> "Good afternoon"; else -> "Good evening" }
         Row(Modifier.fillMaxWidth().padding(start = 24.dp, end = 12.dp, top = 24.dp, bottom = 12.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -105,16 +121,18 @@ fun Shell(tab: Int, onTab: (Int) -> Unit, onOpen: (Book) -> Unit) {
                 Text(if (tab == 0) "cupiditas" else "Your collection", fontSize = 13.sp, color = Muted)
                 Text(listOf(hello, "Library", "Documents")[tab], fontSize = 28.sp, fontWeight = FontWeight.Bold, color = Ink)
             }
-            IconBtn(Icons.Outlined.Add, "Add") { add() }
+            Surface({ add() }, Modifier.padding(end = 12.dp).size(48.dp), shape = CircleShape, color = Paper, shadowElevation = 8.dp) {
+                Box(contentAlignment = Alignment.Center) { Icon(Icons.Rounded.Add, "Add", tint = Ink) }
+            }
         }
         val pdfs = books.filter { !it.md }.reversed()
         val docs = books.filter { it.md }.reversed()
         fun List<Book>.filtered() = this.filter { (filter == "All" || it.shelf == filter) && it.title.contains(query, true) }
-        LazyColumn(Modifier.weight(1f), contentPadding = PaddingValues(horizontal = 24.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+        LazyColumn(Modifier.weight(1f), contentPadding = PaddingValues(start = 24.dp, end = 24.dp, top = 8.dp, bottom = 120.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
             if (tab != 0) {
                 item {
                     TextField(query, { query = it }, Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)), singleLine = true,
-                        leadingIcon = { Icon(Icons.Outlined.Search, null, tint = Muted) }, placeholder = { Text("Search", color = Muted) },
+                        leadingIcon = { Icon(Icons.Rounded.Search, null, tint = Muted) }, placeholder = { Text("Search", color = Muted) },
                         colors = TextFieldDefaults.colors(focusedContainerColor = Soft, unfocusedContainerColor = Soft,
                             focusedIndicatorColor = Color.Transparent, unfocusedIndicatorColor = Color.Transparent))
                 }
@@ -151,11 +169,20 @@ fun Shell(tab: Int, onTab: (Int) -> Unit, onOpen: (Book) -> Unit) {
             if ((tab == 0 && books.isEmpty()) || (tab == 1 && pdfs.filtered().isEmpty()) || (tab == 2 && docs.filtered().isEmpty()))
                 item { OutlinedButton({ add() }, Modifier.fillMaxWidth().height(56.dp), shape = RoundedCornerShape(12.dp)) { Text("Add your first file") } }
         }
-        NavigationBar(containerColor = Paper, tonalElevation = 0.dp) {
-            listOf(Icons.Outlined.Home to "Home", Icons.AutoMirrored.Outlined.MenuBook to "Library", Icons.Outlined.Description to "Documents")
-                .forEachIndexed { i, (icon, label) ->
-                    NavigationBarItem(tab == i, { filter = "All"; query = ""; onTab(i) }, { Icon(icon, label) }, label = { Text(label) })
-                }
+    }
+        Surface(Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom = 16.dp),
+            shape = CircleShape, color = Paper.copy(alpha = 0.97f), shadowElevation = 16.dp) {
+            Row(Modifier.padding(6.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                listOf(Icons.Rounded.Home to "Home", Icons.AutoMirrored.Rounded.MenuBook to "Library", Icons.Rounded.Description to "Documents")
+                    .forEachIndexed { i, (icon, label) ->
+                        Row(Modifier.clip(CircleShape).background(if (tab == i) Soft else Paper)
+                            .clickable { filter = "All"; query = ""; onTab(i) }.animateContentSize().padding(horizontal = 18.dp, vertical = 12.dp),
+                            verticalAlignment = Alignment.CenterVertically) {
+                            Icon(icon, label, tint = if (tab == i) Red else Muted)
+                            if (tab == i) Text(label, Modifier.padding(start = 8.dp), fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = Ink)
+                        }
+                    }
+            }
         }
     }
 
@@ -192,14 +219,14 @@ fun Cover(b: Book, modifier: Modifier) {
     val c = LocalContext.current
     val img = remember(b.id) { BitmapFactory.decodeFile(b.cover(c).path)?.asImageBitmap() }
     val shape = RoundedCornerShape(6.dp)
-    Box(modifier.aspectRatio(0.7f).clip(shape).background(Soft).border(1.dp, Color(0x14000000), shape), Alignment.Center) {
+    Box(modifier.aspectRatio(0.7f).shadow(6.dp, shape).clip(shape).background(Soft).border(1.dp, Color(0x14000000), shape), Alignment.Center) {
         if (img != null) Image(img, b.title, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
-        else Icon(Icons.Outlined.Description, null, tint = Muted)
+        else Icon(Icons.Rounded.Description, null, tint = Muted)
     }
 }
 
 @Composable
-fun Bar(value: Float) = Box(Modifier.fillMaxWidth().height(3.dp).clip(CircleShape).background(Soft)) {
+fun Bar(value: Float) = Box(Modifier.fillMaxWidth().height(3.dp).clip(CircleShape).background(Color(0x14000000))) {
     Box(Modifier.fillMaxWidth(value).fillMaxHeight().background(Red))
 }
 
@@ -216,7 +243,7 @@ fun Tile(b: Book, modifier: Modifier, onOpen: () -> Unit, onEdit: () -> Unit) {
 @Composable
 fun BookRow(b: Book, onOpen: () -> Unit, onEdit: () -> Unit) {
     val done = progress(LocalContext.current, b)
-    Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).border(1.dp, Color(0x17000000), RoundedCornerShape(12.dp))
+    Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(Soft)
         .clickable(onClick = onOpen).padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
         Cover(b, Modifier.width(48.dp))
         Column(Modifier.weight(1f).padding(start = 16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -224,6 +251,6 @@ fun BookRow(b: Book, onOpen: () -> Unit, onEdit: () -> Unit) {
             Text("${b.shelf} · ${(done * 100).toInt()}%", fontSize = 12.sp, color = Muted)
             Bar(done)
         }
-        IconBtn(Icons.Outlined.MoreVert, "Options", Muted, onEdit)
+        IconBtn(Icons.Rounded.MoreVert, "Options", Muted, onEdit)
     }
 }

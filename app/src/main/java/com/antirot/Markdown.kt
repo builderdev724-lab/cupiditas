@@ -4,7 +4,7 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.FormatSize
+import androidx.compose.material.icons.rounded.FormatSize
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Size
 import kotlinx.coroutines.launch
@@ -84,7 +84,7 @@ fun MarkdownReader(book: Book, onBack: () -> Unit) {
         val scope = rememberCoroutineScope()
         val here by remember { derivedStateOf { state.firstVisibleItemIndex } }
         ReaderBar(book, here, { i -> list.getOrNull(i)?.second?.take(40) ?: "Section" }, onBack, { scope.launch { state.scrollToItem(it) } }) {
-            IconBtn(Icons.Outlined.FormatSize, "Text size") { size = if (size >= 24) 14 else size + 2; prefs.edit().putInt("size", size).apply() }
+            IconBtn(Icons.Rounded.FormatSize, "Text size") { size = if (size >= 24) 14 else size + 2; prefs.edit().putInt("size", size).apply() }
         }
         LazyColumn(Modifier.fillMaxSize(), state, contentPadding = PaddingValues(horizontal = 28.dp, vertical = 16.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp)) {
