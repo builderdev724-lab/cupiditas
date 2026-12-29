@@ -16,6 +16,7 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.*
 import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.*
 import androidx.compose.ui.input.pointer.*
 import androidx.compose.ui.platform.LocalContext
@@ -38,7 +39,7 @@ fun ReaderBar(book: Book, here: Int, label: (Int) -> String, onBack: () -> Unit,
     Surface(Modifier.statusBarsPadding().padding(horizontal = 12.dp, vertical = 8.dp), shape = CircleShape, color = Paper, shadowElevation = 10.dp) {
     Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
         IconBtn(Icons.AutoMirrored.Rounded.ArrowBack, "Back", onClick = onBack)
-        Text(book.title.replace('_', ' '), Modifier.weight(1f), fontSize = 15.sp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis, color = Ink)
+        Text(pretty(book.title), Modifier.weight(1f), fontSize = 15.sp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis, color = Ink)
         extra()
         val marked = here in marks
         IconBtn(if (marked) Icons.Rounded.Bookmark else Icons.Rounded.BookmarkBorder, "Bookmark", if (marked) Red else Ink) {
@@ -158,8 +159,9 @@ fun Reader(book: Book, onBack: () -> Unit) {
             Surface(Modifier.navigationBarsPadding().padding(12.dp), shape = CircleShape, color = Paper, shadowElevation = 12.dp) {
                 Row(Modifier.padding(horizontal = 8.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                     TextButton({ goTo = true }) { Text("${page + 1} of $count") }
-                    Slider(page.toFloat(), { scope.launch { list.scrollToItem(it.toInt()) } }, Modifier.weight(1f).padding(horizontal = 8.dp),
-                        valueRange = 0f..(count - 1).coerceAtLeast(1).toFloat())
+                    Scrubber(if (count > 1) page / (count - 1f) else 0f, Modifier.weight(1f).padding(start = 8.dp, end = 16.dp)) {
+                        scope.launch { list.scrollToItem((it * (count - 1)).toInt()) }
+                    }
                 }
             }
         }
@@ -169,5 +171,20 @@ fun Reader(book: Book, onBack: () -> Unit) {
         AlertDialog(onDismissRequest = { goTo = false }, title = { Text("Go to page") },
             text = { OutlinedTextField(text, { text = it.filter(Char::isDigit) }, singleLine = true, placeholder = { Text("1 – $count") }) },
             confirmButton = { TextButton({ text.toIntOrNull()?.let { scope.launch { list.scrollToItem((it - 1).coerceIn(0, count - 1)) } }; goTo = false }) { Text("Go") } })
+    }
+}
+
+/** Thin page slider with a small round thumb. */
+@Composable
+private fun Scrubber(value: Float, modifier: Modifier, onSeek: (Float) -> Unit) {
+    fun PointerInputScope.seek(x: Float) = onSeek((x / size.width).coerceIn(0f, 1f))
+    androidx.compose.foundation.Canvas(modifier.height(44.dp)
+        .pointerInput(Unit) { detectTapGestures { seek(it.x) } }
+        .pointerInput(Unit) { detectHorizontalDragGestures { change, _ -> seek(change.position.x) } }) {
+        val x = size.width * value
+        val h = 4.dp.toPx()
+        drawLine(Color(0x1F000000), Offset(0f, center.y), Offset(size.width, center.y), h, StrokeCap.Round)
+        drawLine(Red, Offset(0f, center.y), Offset(x, center.y), h, StrokeCap.Round)
+        drawCircle(Red, 8.dp.toPx(), Offset(x, center.y))
     }
 }

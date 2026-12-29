@@ -22,6 +22,8 @@ import androidx.compose.ui.draw.*
 import androidx.compose.ui.graphics.*
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.layout
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.ExperimentalTextApi
 import androidx.compose.ui.text.font.*
@@ -128,7 +130,10 @@ fun Shell(tab: Int, onTab: (Int) -> Unit, onOpen: (Book) -> Unit) {
         val pdfs = books.filter { !it.md }.reversed()
         val docs = books.filter { it.md }.reversed()
         fun List<Book>.filtered() = this.filter { (filter == "All" || it.shelf == filter) && it.title.contains(query, true) }
-        LazyColumn(Modifier.weight(1f), contentPadding = PaddingValues(start = 24.dp, end = 24.dp, top = 8.dp, bottom = 120.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+        LazyColumn(Modifier.weight(1f).drawWithContent {
+            drawContent()
+            drawRect(Brush.verticalGradient(listOf(Paper, Color.Transparent), endY = 20.dp.toPx()), size = size.copy(height = 20.dp.toPx()))
+        }, contentPadding = PaddingValues(start = 24.dp, end = 24.dp, top = 8.dp, bottom = 120.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
             if (tab != 0) {
                 item {
                     TextField(query, { query = it }, Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)), singleLine = true,
@@ -137,8 +142,12 @@ fun Shell(tab: Int, onTab: (Int) -> Unit, onOpen: (Book) -> Unit) {
                             focusedIndicatorColor = Color.Transparent, unfocusedIndicatorColor = Color.Transparent))
                 }
                 item {
-                    LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        items(listOf("All") + shelves) { FilterChip(filter == it, { filter = it }, { Text(it) }) }
+                    LazyRow(Modifier.bleed(), contentPadding = PaddingValues(horizontal = 24.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        items(listOf("All") + shelves) {
+                            val on = filter == it
+                            Text(it, Modifier.clip(CircleShape).background(if (on) Ink else Soft).clickable { filter = it }
+                                .padding(horizontal = 18.dp, vertical = 9.dp), fontSize = 13.sp, color = if (on) Paper else Ink)
+                        }
                     }
                 }
             }
@@ -151,13 +160,14 @@ fun Shell(tab: Int, onTab: (Int) -> Unit, onOpen: (Book) -> Unit) {
                 if (pdfs.isNotEmpty()) {
                     item { Heading("Recently added") }
                     item {
-                        LazyRow(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+                        LazyRow(Modifier.bleed(), contentPadding = PaddingValues(horizontal = 24.dp, vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
                             items(pdfs.take(10), key = { it.id }) { Tile(it, Modifier.width(112.dp), { onOpen(it) }, { editing = it }) }
                         }
                     }
                 }
-                if (docs.isNotEmpty()) item { Heading("Documents") }
-                items(docs.take(4), key = { it.id }) { BookRow(it, { onOpen(it) }, { editing = it }) }
+                val others = docs.filter { it.id != last?.id }.take(4)
+                if (others.isNotEmpty()) item { Heading("Documents") }
+                items(others, key = { it.id }) { BookRow(it, { onOpen(it) }, { editing = it }) }
             }
             if (tab == 1) items(pdfs.filtered().chunked(3)) { row ->
                 Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
@@ -167,11 +177,20 @@ fun Shell(tab: Int, onTab: (Int) -> Unit, onOpen: (Book) -> Unit) {
             }
             if (tab == 2) items(docs.filtered(), key = { it.id }) { BookRow(it, { onOpen(it) }, { editing = it }) }
             if ((tab == 0 && books.isEmpty()) || (tab == 1 && pdfs.filtered().isEmpty()) || (tab == 2 && docs.filtered().isEmpty()))
-                item { OutlinedButton({ add() }, Modifier.fillMaxWidth().height(56.dp), shape = RoundedCornerShape(12.dp)) { Text("Add your first file") } }
+                item {
+                    val narrowed = query.isNotEmpty() || filter != "All"
+                    Column(Modifier.fillMaxWidth().padding(vertical = 56.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                        Icon(if (narrowed) Icons.Rounded.Search else Icons.AutoMirrored.Rounded.MenuBook, null, Modifier.size(40.dp), tint = Muted)
+                        Text(if (narrowed) "Nothing here yet" else "Your shelf is empty", fontSize = 20.sp, fontWeight = FontWeight.SemiBold, color = Ink)
+                        Text(if (narrowed) "Try another search or category." else if (tab == 2) "Add a Markdown file to start reading." else "Add a PDF from your downloads.",
+                            fontSize = 14.sp, color = Muted, textAlign = TextAlign.Center)
+                        if (!narrowed) Button({ add() }, colors = ButtonDefaults.buttonColors(containerColor = Ink)) { Text("Add file") }
+                    }
+                }
         }
     }
         Surface(Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom = 16.dp),
-            shape = CircleShape, color = Paper.copy(alpha = 0.97f), shadowElevation = 16.dp) {
+            shape = CircleShape, color = Paper.copy(alpha = 0.97f), shadowElevation = 8.dp) {
             Row(Modifier.padding(6.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                 listOf(Icons.Rounded.Home to "Home", Icons.AutoMirrored.Rounded.MenuBook to "Library", Icons.Rounded.Description to "Documents")
                     .forEachIndexed { i, (icon, label) ->
@@ -221,7 +240,7 @@ fun Cover(b: Book, modifier: Modifier) {
     val shape = RoundedCornerShape(6.dp)
     Box(modifier.aspectRatio(0.7f).shadow(6.dp, shape).clip(shape).background(Soft).border(1.dp, Color(0x14000000), shape), Alignment.Center) {
         if (img != null) Image(img, b.title, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
-        else Icon(Icons.Rounded.Description, null, tint = Muted)
+        else Text(pretty(b.title).take(1).uppercase(), fontSize = 24.sp, fontStyle = FontStyle.Italic, color = Red)
     }
 }
 
@@ -235,8 +254,9 @@ fun Bar(value: Float) = Box(Modifier.fillMaxWidth().height(3.dp).clip(CircleShap
 fun Tile(b: Book, modifier: Modifier, onOpen: () -> Unit, onEdit: () -> Unit) {
     Column(modifier.combinedClickable(onClick = onOpen, onLongClick = onEdit), verticalArrangement = Arrangement.spacedBy(6.dp)) {
         Cover(b, Modifier.fillMaxWidth())
-        Bar(progress(LocalContext.current, b))
-        Text(b.title.replace('_', ' '), fontSize = 12.sp, lineHeight = 16.sp, maxLines = 2, overflow = TextOverflow.Ellipsis, color = Ink)
+        val done = progress(LocalContext.current, b)
+        if (done >= 0.01f) Bar(done) else Spacer(Modifier.height(3.dp))
+        Text(pretty(b.title), fontSize = 12.sp, lineHeight = 16.sp, maxLines = 2, overflow = TextOverflow.Ellipsis, color = Ink)
     }
 }
 
@@ -247,10 +267,21 @@ fun BookRow(b: Book, onOpen: () -> Unit, onEdit: () -> Unit) {
         .clickable(onClick = onOpen).padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
         Cover(b, Modifier.width(48.dp))
         Column(Modifier.weight(1f).padding(start = 16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            Text(b.title.replace('_', ' '), fontWeight = FontWeight.Medium, fontSize = 15.sp, maxLines = 2, overflow = TextOverflow.Ellipsis, color = Ink)
-            Text("${b.shelf} · ${(done * 100).toInt()}%", fontSize = 12.sp, color = Muted)
-            Bar(done)
+            Text(pretty(b.title), fontWeight = FontWeight.Medium, fontSize = 15.sp, lineHeight = 20.sp, maxLines = 2, overflow = TextOverflow.Ellipsis, color = Ink)
+            Text("${b.shelf} · " + if (done >= 0.01f) "${(done * 100).toInt()}% read" else "Not started", fontSize = 12.sp, color = Muted)
+            if (done >= 0.01f) Bar(done)
         }
         IconBtn(Icons.Rounded.MoreVert, "Options", Muted, onEdit)
     }
+}
+
+/** Names that came from file names, made readable. */
+fun pretty(t: String) = t.replace('_', ' ').let { if (' ' in it) it else it.replace('-', ' ') }
+
+/** Lets a row scroll to the screen edges despite the list's side padding. */
+private fun Modifier.bleed() = layout { measurable, limits ->
+    val pad = 24.dp.roundToPx()
+    val w = limits.maxWidth + pad * 2
+    val p = measurable.measure(limits.copy(minWidth = w, maxWidth = w))
+    layout(limits.maxWidth, p.height) { p.place(-pad, 0) }
 }
